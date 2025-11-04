@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>China Points - Minimal Example</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <!-- MapLibre GL - Open Source -->
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <link
+      href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css"
+      rel="stylesheet"
+    />
+
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      #map {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+
+    <script>
+      // Initialize map with OpenStreetMap tiles (no API key needed!)
+      const map = new maplibregl.Map({
+        container: "map",
+        style: {
+          version: 8,
+          sources: {
+            osm: {
+              type: "raster",
+              tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+              tileSize: 256,
+            },
+          },
+          layers: [
+            {
+              id: "osm",
+              type: "raster",
+              source: "osm",
+            },
+          ],
+        },
+        center: [104.2, 35.5], // Center of China
+        zoom: 4,
+      });
+
+      // Add controls
+      map.addControl(new maplibregl.NavigationControl());
+
+      map.on("load", () => {
+        // Add your vector tile source
+        map.addSource("china-points", {
+          type: "vector",
+          tiles: [
+            "http://localhost:8080/geoserver/gwc/service/wmts?REQUEST=GetTile&SERVICE=WMTS&VERSION=1.0.0&LAYER=ne:china_points&STYLE=&TILEMATRIX=EPSG:900913:{z}&TILEMATRIXSET=EPSG:900913&FORMAT=application/vnd.mapbox-vector-tile&TILECOL={x}&TILEROW={y}",
+          ],
+        });
+
+        // Add points layer
+        map.addLayer({
+          id: "points",
+          type: "circle",
+          source: "china-points",
+          "source-layer": "china_points", // Match your GeoServer layer name
+          paint: {
+            "circle-radius": 5,
+            "circle-color": "#FF5733",
+            "circle-opacity": 0.8,
+          },
+        });
+
+        map.on("click", (e) => {
+          console.log("Click detected at:", e.lngLat);
+
+          const features = map.queryRenderedFeatures(e.point);
+
+          console.log("Features at click point:", features.length);
+
+          if (features.length > 0) {
+            const feature = features[0];
+            console.log("Clicked feature:", feature);
+
+            new maplibregl.Popup()
+              .setLngLat(e.lngLat)
+              .setHTML(
+                `
+                    <strong>${feature.properties.name || ""}</strong><br>
+                    ID: ${feature.id}
+                `
+              )
+              .addTo(map);
+          } else {
+            console.log("No road features at this point");
+          }
+        });
+
+        map.on("mousemove", (e) => {
+          const features = map.queryRenderedFeatures(e.point);
+
+          map.getCanvas().style.cursor = features.length > 0 ? "pointer" : "";
+        });
+
+        console.log("✅ Map loaded! China points should appear now.");
+      });
+
+      map.on("error", (e) => {
+        console.error("❌ Map error:", e);
+      });
+    </script>
+  </body>
+</html>

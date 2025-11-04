@@ -1,0 +1,96 @@
+services:
+  postgis:
+    image: postgis/postgis:16-3.5
+    container_name: postgis-db
+    environment:
+      POSTGRES_DB: spatial_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - geospatial-network
+
+  geoserver:
+    image: docker.osgeo.org/geoserver:2.28.0
+    container_name: geoserver
+    environment:
+      - INSTALL_EXTENSIONS=true
+      - STABLE_EXTENSIONS=wps,csw,vectortiles,ysld,mbstyle,printing
+      - EXTRA_JAVA_OPTS=-Xms1G -Xmx2G
+      - POSTGRES_JNDI_ENABLED=true
+      - POSTGRES_HOST=postgis
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=geoserver
+      - POSTGRES_USERNAME=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_JNDI_RESOURCE_NAME=jdbc/postgres
+      - CORS_ENABLED=true
+      - CORS_ALLOWED_ORIGINS=*
+      - CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS,HEAD
+      - CORS_ALLOWED_HEADERS=Origin,Accept,X-Requested-With,Content-Type,Access-Control-Request-Method,Access-Control-Request-Headers
+    ports:
+      - "8080:8080"
+    volumes:
+      - geoserver_data:/opt/geoserver_data
+      - ./additional_libs:/opt/additional_libs
+    depends_on:
+      postgis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/geoserver/web"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - geospatial-network
+
+  tile-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development 
+    container_name: tile-server
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - GEOSERVER_URL=http://geoserver:8080/geoserver
+      - GEOSERVER_USER=admin
+      - GEOSERVER_PASSWORD=geoserver
+      - WORKSPACE=spatial_workspace
+      - LAYER_NAME=polygons
+    ports:
+      - "3000:3000"
+    depends_on:
+      geoserver:
+        condition: service_healthy
+    volumes:
+      - ./src:/usr/src/app/src
+      - ./public:/usr/src/app/public
+      - ./package.json:/usr/src/app/package.json
+      - ./tsconfig.json:/usr/src/app/tsconfig.json
+      - ./logs:/usr/src/app/logs
+      - /usr/src/app/node_modules
+    networks:
+      - geospatial-network
+    restart: unless-stopped
+
+volumes:
+  postgis_data:
+    driver: local
+  geoserver_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  geospatial-network:
+    driver: bridge
